@@ -9,8 +9,9 @@ async function staffGet<T = any>(endpoint: string, fallback: any = undefined): P
   if (!session?.accessToken) {
     return fallback;
   }
+  const baseUrl = (env.BACKEND_URL || "").replace(/\/+$/, "");
   try {
-    const res = await axios.get(`${env.BACKEND_URL}/api/v1/staff${endpoint.startsWith("/") ? "" : "/"}${endpoint}`, {
+    const res = await axios.get(`${baseUrl}/api/v1/staff${endpoint.startsWith("/") ? "" : "/"}${endpoint}`, {
       headers: {
         Authorization: `Bearer ${session.accessToken}`,
       },
@@ -102,8 +103,75 @@ export async function getPushNotificationReceiverTypes() {
   return staffGet("/push-notification-receiver-types/", []);
 }
 
+export interface PaginatedNotificationsResponse {
+  results: any[];
+  count: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  next: number | null;
+  previous: number | null;
+}
+
+export async function getNotificationsPage(params?: {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  status?: string;
+}): Promise<PaginatedNotificationsResponse> {
+  const page = params?.page && params.page > 0 ? Math.floor(params.page) : 1;
+  const pageSize =
+    params?.pageSize && params.pageSize > 0
+      ? Math.min(Math.floor(params.pageSize), 100)
+      : 10;
+
+  const query = new URLSearchParams();
+  query.set("page", String(page));
+  query.set("page_size", String(pageSize));
+  if (params?.search?.trim()) {
+    query.set("search", params.search.trim());
+  }
+  if (params?.status?.trim()) {
+    query.set("status", params.status.trim());
+  }
+
+  const data = await staffGet<any>(`/push-notifications/?${query.toString()}`, null);
+  if (Array.isArray(data)) {
+    return {
+      results: data,
+      count: data.length,
+      page: 1,
+      page_size: data.length || pageSize,
+      total_pages: data.length ? 1 : 0,
+      next: null,
+      previous: null,
+    };
+  }
+  if (data && Array.isArray(data.results)) {
+    return {
+      results: data.results,
+      count: Number(data.count ?? data.results.length),
+      page: Number(data.page ?? page),
+      page_size: Number(data.page_size ?? pageSize),
+      total_pages: Number(data.total_pages ?? 1),
+      next: data.next ?? null,
+      previous: data.previous ?? null,
+    };
+  }
+  return {
+    results: [],
+    count: 0,
+    page,
+    page_size: pageSize,
+    total_pages: 0,
+    next: null,
+    previous: null,
+  };
+}
+
 export async function getNotifcations() {
-  return staffGet("/push-notifications/", []);
+  const paginated = await getNotificationsPage({ page: 1, pageSize: 100 });
+  return paginated.results;
 }
 
 export async function getNotifcation(id: string) {

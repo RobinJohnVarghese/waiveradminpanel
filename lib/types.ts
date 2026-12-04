@@ -144,3 +144,16 @@ export type RatingType = {
   created_at: string;
   updated_at: string;
 };
+
+export type AppBannerType = {
+  id: string;
+  location: number | string;
+  location_name: string;
+  section: "A" | "B";
+  slot: number;
+  image: string;
+  image_url: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};

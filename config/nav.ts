@@ -89,6 +89,12 @@ export const _links: Links[] = [
     field: "promo",
   },
   {
+    href: "/banners",
+    title: "App Banners",
+    icon: "lucide:image",
+    field: "banner",
+  },
+  {
     title: "Reports",
     icon: "/images/icons/reports.png",
     children: [

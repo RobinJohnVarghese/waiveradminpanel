@@ -7,6 +7,7 @@ import axios from "axios";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
+import { getBackendBaseUrl } from "@/utils/helper";
 
 interface ImageWidgetProps {
   value: string;
@@ -26,18 +27,17 @@ const ImageWidget: React.FC<ImageWidgetProps> = ({ value, id }) => {
   const handleFileDelete = async (e: React.MouseEvent<HTMLElement>) => {
     try {
       await axios.delete(
-        `${process.env.BACKEND_URL}/api/v1/staff/remove-push-notification-image/?id=${id}}`,
+        `${getBackendBaseUrl()}/api/v1/staff/remove-push-notification-image/?id=${encodeURIComponent(id || "")}`,
         {
           headers: {
             Authorization: `Bearer ${session.data?.accessToken}`,
           },
         }
       );
-      toast.success("success")
+      toast.success("success");
       router.refresh();
     } catch (err) {
-      // console.log(err);
-      toast.error("failed")
+      toast.error("failed");
       router.refresh();
     }
   };
@@ -59,7 +59,7 @@ const ImageWidget: React.FC<ImageWidgetProps> = ({ value, id }) => {
           <X className="h-4 w-4" />
         </Button>
       </div>
-      <Image width={140} height={140} className="aspect-square" alt="Image" src={value} />
+      <Image width={140} height={140} unoptimized className="aspect-square" alt="Image" src={value} />
     </div>
   );
 };

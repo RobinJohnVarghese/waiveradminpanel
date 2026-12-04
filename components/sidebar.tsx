@@ -35,7 +35,7 @@ const Sidebar = ({ session }: any) => {
         </Dialog.Portal>
       </Dialog.Root>
 
-      <aside className="h-screen w-52 lg:w-64 bg-background hidden md:block p-4 pt-8 border-r border-border shadow-inner overflow-y-auto scrollbar-thin scrollbar-thumb-gray-300 scrollbar-track-gray-100">
+      <aside className="h-full w-52 lg:w-64 bg-background hidden md:block p-4 pt-8 border-r border-border shadow-inner overflow-y-auto scrollbar-thin scrollbar-thumb-gray-300 scrollbar-track-gray-100">
         <div className="flex flex-col justify-between item-start gap-4 pb-20 space-y-4">
           <SidebarItems setIsOpen={setIsOpen} session={session} />
         </div>

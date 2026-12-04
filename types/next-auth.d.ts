@@ -42,4 +42,5 @@ interface Permission {
   subscription: boolean;
   review: boolean;
   push_notification: boolean;
+  banner: boolean;
 }

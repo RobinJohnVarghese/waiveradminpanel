@@ -57,6 +57,7 @@ export const NewUserForm = ({ initialData }: Props) => {
     subscription: z.boolean().default(false).optional(),
     review: z.boolean().default(false).optional(),
     push_notification: z.boolean().default(false).optional(),
+    banner: z.boolean().default(false).optional(),
   });
 
   const defaultValues =
@@ -81,6 +82,7 @@ export const NewUserForm = ({ initialData }: Props) => {
           subscription: initialData?.permission.subscription,
           review: initialData?.permission.review,
           push_notification: initialData?.permission.push_notification,
+          banner: initialData?.permission.banner,
         },
       }
       : {};
@@ -408,6 +410,23 @@ export const NewUserForm = ({ initialData }: Props) => {
                     />
                   </FormControl>
                   <FormLabel>Push Notification</FormLabel>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="banner"
+              render={({ field }) => (
+                <FormItem className="flex items-center gap-2">
+                  <FormControl>
+                    <Checkbox
+                      className="self-end text-green-400 bg-white"
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </FormControl>
+                  <FormLabel>App Banners</FormLabel>
                   <FormMessage />
                 </FormItem>
               )}

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { ChevronDown, LucideIcon } from "lucide-react";
+import { ChevronDown, Image as ImageIcon, LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { _links } from "@/config/nav";
@@ -47,6 +47,9 @@ const SidebarItems = ({
     .map((link) => {
       if (!permissions || Object.keys(permissions).length === 0) {
         return link; // Default to showing if permissions are undefined or empty
+      }
+      if (link.field === "banner" && permissions[link.field] === undefined) {
+        return permissions.promo ? link : null;
       }
       return permissions[link.field] ? link : null;
     })
@@ -169,13 +172,17 @@ const SidebarLink = ({
           )}
         />
         {link.icon ? (
-          <Image
-            src={link.icon}
-            alt={link.title}
-            width={18}
-            height={18}
-            className=" mr-2"
-          />
+          link.icon === "lucide:image" ? (
+            <ImageIcon className="h-[18px] w-[18px] mr-2" />
+          ) : (
+            <Image
+              src={link.icon}
+              alt={link.title}
+              width={18}
+              height={18}
+              className=" mr-2"
+            />
+          )
         ) : null}
         <span className="">{link.title}</span>
       </div>

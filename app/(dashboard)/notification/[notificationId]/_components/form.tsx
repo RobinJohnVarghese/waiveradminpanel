@@ -19,12 +19,26 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, } from "
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, } from "@/components/ui/form";
 
 import { CabRideCostType, Location, ReceiverType, } from "@/lib/types";
-import { formatImageUrl } from "@/utils/helper";
+import { formatImageUrl, getBackendBaseUrl } from "@/utils/helper";
 import dayjs from 'dayjs';
 
+const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+
+interface NotificationInitialData {
+  id?: string;
+  receiver?: string | number | null;
+  location?: string | number | null;
+  send_time?: string | null;
+  notification_status?: string | null;
+  image?: string | null;
+  image_url?: string | null;
+  content?: string | null;
+}
 
 interface Props {
-  initialData?: CabRideCostType;
+  initialData?: NotificationInitialData;
   locations: Location[];
   receiverTypes: ReceiverType[];
 }
@@ -40,20 +54,22 @@ export const NotificationForm = ({
 
   const promptSchema = z.object({
     id: z.string().optional(),
-    receiver: z.string(),
-    location: z.string(),
-    send_time: z.string(),
-    notification_status: z.string(),
+    receiver: z.string().min(1, "Please select receiver"),
+    location: z.string().optional().default(""),
+    send_time: z.string().optional().default(""),
+    notification_status: z.string().default("ATV"),
     image: z.any().optional(),
-    content: z.string(),
+    content: z.string().trim().min(1, "Push message is required"),
   });
 
   const defaultValues = {
-    ...initialData,
-    ...{
-      vehicle_type: String(initialData?.vehicle_type),
-      location: String(initialData?.location),
-    },
+    id: initialData?.id ? String(initialData.id) : undefined,
+    receiver: initialData?.receiver ? String(initialData.receiver) : "",
+    location: initialData?.location ? String(initialData.location) : "",
+    send_time: initialData?.send_time || "",
+    notification_status: initialData?.notification_status || "ATV",
+    image: initialData?.image_url || initialData?.image || undefined,
+    content: initialData?.content || "",
   };
   type FormData = z.infer<typeof promptSchema>;
   const form = useForm<FormData>({
@@ -65,61 +81,47 @@ export const NotificationForm = ({
   async function onSubmit(data: FormData) {
     setIsLoading(true);
     const formData = new FormData();
-    if (!initialData?.image) {
+    if (data.image instanceof File) {
       formData.append("image", data.image);
     }
     if (initialData?.id) {
-      formData.append("id", initialData.id!);
+      formData.append("id", initialData.id);
     }
     formData.append("receiver", data.receiver);
-    formData.append("location", data.location);
-    formData.append("send_time", data.send_time);
+    if (data.location) {
+      formData.append("location", data.location);
+    }
+    if (data.send_time) {
+      formData.append("send_time", data.send_time);
+    }
     formData.append("notification_status", data.notification_status);
     formData.append("content", data.content);
-    if (initialData?.id) {
-      await axios
-        .put(
-          `${process.env.BACKEND_URL}/api/v1/staff/push-notification/`,
-          formData,
-          {
-            headers: {
-              Authorization: `Bearer ${session.data?.accessToken}`,
-            },
-          }
-        )
-        .then((res) => {
-          toast.success("success")
-          router.push("/notification");
-          router.refresh();
-          setIsLoading(false);
-        })
-        .catch((error) => {
-          toast.error("failed")
-          console.log(error.data);
-          setIsLoading(false);
+
+    const url = `${getBackendBaseUrl()}/api/v1/staff/push-notification/`;
+    try {
+      if (initialData?.id) {
+        await axios.put(url, formData, {
+          headers: {
+            Authorization: `Bearer ${session.data?.accessToken}`,
+          },
         });
-    } else {
-      await axios
-        .post(
-          `${process.env.BACKEND_URL}/api/v1/staff/push-notification/`,
-          formData,
-          {
-            headers: {
-              Authorization: `Bearer ${session.data?.accessToken}`,
-            },
-          }
-        )
-        .then((res) => {
-          toast.success("success")
-          router.push("/notification");
-          router.refresh();
-          setIsLoading(false);
-        })
-        .catch((error) => {
-          toast.error("failed")
-          console.log(error.data);
-          setIsLoading(false);
+      } else {
+        await axios.post(url, formData, {
+          headers: {
+            Authorization: `Bearer ${session.data?.accessToken}`,
+          },
         });
+      }
+      toast.success("Notification saved");
+      router.push("/notification");
+      router.refresh();
+    } catch (error: any) {
+      const apiMsg =
+        error?.response?.data?.message ||
+        "Failed to save notification";
+      toast.error(apiMsg);
+    } finally {
+      setIsLoading(false);
     }
   }
 
@@ -253,7 +255,17 @@ export const NotificationForm = ({
               null
             }
             onChange={(event: any) => {
-              setValue(`image`, event.target.files[0]);
+              const file = event.target.files?.[0];
+              if (!file) return;
+              if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
+                toast.error("Unsupported format. Use JPG, PNG, WEBP, or GIF.");
+                return;
+              }
+              if (file.size > MAX_IMAGE_BYTES) {
+                toast.error("Image size must not exceed 10 MB.");
+                return;
+              }
+              setValue(`image`, file);
             }}
 
             errorMessage={errors?.image?.message as string}
@@ -306,8 +318,8 @@ export const NotificationForm = ({
           )}
         />
         <div className="flex flex-col items-end w-full">
-          <Button className="w-[100px] rounded-full" variant="default">
-            Submit
+          <Button disabled={isLoading} className="w-[100px] rounded-full" variant="default">
+            {isLoading ? "Saving..." : "Submit"}
           </Button>
         </div>
       </form>

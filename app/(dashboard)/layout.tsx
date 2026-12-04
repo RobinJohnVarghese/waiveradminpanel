@@ -15,10 +15,10 @@ export default async function RootLayout({
   return (
     <div className="flex flex-col h-screen overflow-hidden">
       <Navbar />
-      <div className="flex h-full">
+      <div className="flex flex-1 min-h-0 overflow-hidden">
         <Sidebar session={session} />
 
-        <main className="flex-1 md:p-8 pt-2 p32 overflow-y-auto bg-muted">
+        <main className="flex-1 min-h-0 md:p-8 pt-2 p-4 overflow-y-auto bg-muted">
           {children}
         </main>
       </div>

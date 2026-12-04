@@ -1,16 +1,28 @@
-"use client"
+"use client";
 
-import { DataTable } from "./data-table";
+import { DataTable, PaginationMeta } from "./data-table";
 import { Column, columns } from "./columns";
 
 interface ClientProps {
   data: Column[];
+  pagination: PaginationMeta;
+  initialSearch?: string;
+  initialStatus?: string;
 }
 
-export const Client: React.FC<ClientProps> = ({ data }) => {
+export const Client: React.FC<ClientProps> = ({
+  data,
+  pagination,
+  initialSearch = "",
+  initialStatus = "",
+}) => {
   return (
-    <>
-      <DataTable searchKey="name" columns={columns} data={data} />
-    </>
+    <DataTable
+      columns={columns}
+      data={data}
+      pagination={pagination}
+      initialSearch={initialSearch}
+      initialStatus={initialStatus}
+    />
   );
 };

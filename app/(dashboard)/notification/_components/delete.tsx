@@ -13,6 +13,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
+import { getBackendBaseUrl } from "@/utils/helper";
 import {
   Form,
   FormControl,
@@ -39,23 +40,28 @@ export const DeleteRideCost = ({ costId }: Props) => {
   const router = useRouter();
   const [open, setOpen] = useState<boolean>(false);
 
+  const [isDeleting, setIsDeleting] = useState<boolean>(false);
+
   async function deleteUser() {
-    const response = await axios({
-      url: `${process.env.BACKEND_URL}/api/v1/staff/push-notification/?id=${costId}`,
-      method: "delete",
-      headers: {
-        Authorization: `Bearer ${session.data?.accessToken}`,
-      },
-    })
-      .then(() => {
-        toast.success("success");
-        router.refresh();
-        return true;
-      })
-      .catch((err) => {
-        toast.error("failed");
-      });
-    return true;
+    setIsDeleting(true);
+    try {
+      await axios.delete(
+        `${getBackendBaseUrl()}/api/v1/staff/push-notification/?id=${encodeURIComponent(costId)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${session.data?.accessToken}`,
+          },
+        }
+      );
+      toast.success("Notification deleted");
+      router.refresh();
+      return true;
+    } catch {
+      toast.error("Failed to delete notification");
+      return false;
+    } finally {
+      setIsDeleting(false);
+    }
   }
 
   return (
@@ -77,17 +83,17 @@ export const DeleteRideCost = ({ costId }: Props) => {
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            disabled={isDeleting}
             onClick={async (event) => {
               event.preventDefault();
               const deleted = await deleteUser();
               if (deleted) {
                 setOpen(false);
-                router.refresh();
               }
             }}
             className={cn(buttonVariants({ variant: "destructive" }))}
           >
-            Confirm delete
+            {isDeleting ? "Deleting..." : "Confirm delete"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
