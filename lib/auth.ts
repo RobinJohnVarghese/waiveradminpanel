@@ -4,9 +4,48 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import { env } from "@/env.mjs";
 import { Permission } from "@/types/next-auth";
 
+function getJwtExpiryMs(jwtToken?: string): number | null {
+  if (!jwtToken) return null;
+  try {
+    const parts = jwtToken.split(".");
+    if (parts.length < 2) return null;
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    return typeof payload?.exp === "number" ? payload.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+async function refreshAccessToken(token: any) {
+  if (!token?.refreshToken) {
+    return { ...token, accessToken: undefined, error: "RefreshAccessTokenError" };
+  }
+  try {
+    const baseUrl = env.BACKEND_URL?.replace(/\/$/, "");
+    const response = await axios.post(
+      `${baseUrl}/api/v1/staff/refresh-token/`,
+      { refresh_token: token.refreshToken },
+      { headers: { "Content-Type": "application/json" }, timeout: 8000 }
+    );
+    const data = response.data?.data;
+    if (!data?.access_token) {
+      return { ...token, accessToken: undefined, error: "RefreshAccessTokenError" };
+    }
+    return {
+      ...token,
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token || token.refreshToken,
+      accessTokenExpires: getJwtExpiryMs(data.access_token) ?? Date.now() + 29 * 24 * 60 * 60 * 1000,
+      error: undefined,
+    };
+  } catch {
+    return { ...token, accessToken: undefined, error: "RefreshAccessTokenError" };
+  }
+}
+
 export const authOptions: NextAuthOptions = {
   secret: env.NEXTAUTH_SECRET,
-  debug: true,
+  debug: false,
   session: {
     strategy: "jwt",
   },
@@ -20,7 +59,6 @@ export const authOptions: NextAuthOptions = {
       type: "credentials",
       credentials: {},
       async authorize(credentials, req) {
-        // console.log("hello")
         const { username, password } = credentials as {
           username: string;
           password: string;
@@ -38,8 +76,6 @@ export const authOptions: NextAuthOptions = {
             },
           })
             .then((response) => {
-              console.log("response", response.data);
-
               return response.data;
             })
             .catch((error) => {
@@ -51,9 +87,10 @@ export const authOptions: NextAuthOptions = {
     }),
   ],
   callbacks: {
-    async session({ session, token, user }) {
-      session.accessToken = token.accessToken as string;
-      session.refreshToken = token.refreshToken as string;
+    async session({ session, token }) {
+      session.accessToken = token.error ? undefined : (token.accessToken as string | undefined);
+      session.refreshToken = token.refreshToken as string | undefined;
+      session.error = token.error as string | undefined;
       if (session.user) {
         session.user.name = token.name;
         session.user.id = token.userId as string;
@@ -61,16 +98,27 @@ export const authOptions: NextAuthOptions = {
       }
       return session;
     },
-    async jwt({ token, account, user }) {
+    async jwt({ token, user }) {
       if (user) {
-        token.accessToken = user.data.access_token;
-        token.refreshToken = user.data.refresh_token;
-        token.userId = user.data.id;
-        token.name = user.data.fullname;
-        token.permissions = user.data.permissions;
+        const accessToken = user.data.access_token;
+        return {
+          ...token,
+          accessToken,
+          refreshToken: user.data.refresh_token,
+          accessTokenExpires: getJwtExpiryMs(accessToken) ?? Date.now() + 29 * 24 * 60 * 60 * 1000,
+          userId: user.data.id,
+          name: user.data.fullname,
+          permissions: user.data.permissions,
+          error: undefined,
+        };
       }
 
-      return token;
+      const expiresAt = (token.accessTokenExpires as number | undefined) ?? getJwtExpiryMs(token.accessToken as string | undefined);
+      if (token.accessToken && expiresAt && Date.now() < expiresAt - 5 * 60 * 1000) {
+        return token;
+      }
+
+      return refreshAccessToken(token);
     },
   },
 };

@@ -5,12 +5,12 @@ import { NextResponse } from "next/server";
 export default withAuth(
   async function middleware(req) {
     const token = await getToken({ req });
-    const isAuth = !!token;
+    const isAuth = !!token && !token.error;
     const isAuthPage = req.nextUrl.pathname.startsWith("/login");
     const hasClearSession = req.nextUrl.searchParams.get("clearSession") === "true";
 
     if (isAuthPage) {
-      if (hasClearSession) {
+      if (hasClearSession || token?.error) {
         // Render login page directly without redirecting to avoid infinite loops.
         // Cleanly wipe all next-auth session cookies (including chunked cookies).
         const response = NextResponse.next();

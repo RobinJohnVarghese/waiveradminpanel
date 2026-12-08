@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import Image from "next/image";
 import Link from "next/link";
@@ -8,9 +8,14 @@ import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import {
+  AlertTriangle,
+  CheckCircle2,
   ImagePlus,
   Loader2,
+  Lock,
   MapPin,
+  Plus,
+  Search,
   Trash2,
   Upload,
   X,
@@ -18,6 +23,8 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -25,19 +32,39 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AppBannerType, Location } from "@/lib/types";
+import {
+  AppBannerType,
+  BannerConflictType,
+  BannerLocationMetaType,
+  BannerLocationType,
+  BannerPlaceSuggestionType,
+  Location,
+} from "@/lib/types";
 import { formatImageUrl } from "@/utils/helper";
 
 interface BannersManagerProps {
   initialBanners: AppBannerType[];
   locations: Location[];
+  initialBannerLocations: BannerLocationType[];
+  bannerMeta: BannerLocationMetaType;
 }
+
+type TargetOption = {
+  key: string; // "geo:<uuid>" | "loc:<id>"
+  kind: "geo" | "legacy";
+  id: string;
+  label: string;
+  subLabel?: string;
+  radiusKm?: number;
+};
 
 interface BannerSectionPanelProps {
   section: "A" | "B";
   title: string;
   subtitle: string;
-  locations: Location[];
+  targetOptions: TargetOption[];
+  activeTargetKey: string;
+  onTargetChange: (nextKey: string) => void;
   banners: AppBannerType[];
   onRefresh: () => Promise<void>;
 }
@@ -46,28 +73,27 @@ const SLOTS = [1, 2, 3] as const;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
+function getApiBaseUrl() {
+  return (process.env.BACKEND_URL || "").replace(/\/$/, "");
+}
+
 function BannerSectionPanel({
   section,
   title,
   subtitle,
-  locations,
+  targetOptions,
+  activeTargetKey,
+  onTargetChange,
   banners,
   onRefresh,
 }: BannerSectionPanelProps) {
   const { data: session } = useSession();
-  const [selectedLocation, setSelectedLocation] = useState<string>(
-    locations.length > 0 ? String(locations[0].id) : ""
-  );
   const [pendingFiles, setPendingFiles] = useState<Record<number, File | null>>({});
   const [previewUrls, setPreviewUrls] = useState<Record<number, string>>({});
   const [busySlot, setBusySlot] = useState<number | null>(null);
   const [isSavingAll, setIsSavingAll] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (!selectedLocation && locations.length > 0) {
-      setSelectedLocation(String(locations[0].id));
-    }
-  }, [locations, selectedLocation]);
+  const [uploadConflicts, setUploadConflicts] = useState<BannerConflictType[]>([]);
+  const [confirmOverlapUpload, setConfirmOverlapUpload] = useState<boolean>(false);
 
   useEffect(() => {
     return () => {
@@ -77,18 +103,30 @@ function BannerSectionPanel({
     };
   }, [previewUrls]);
 
-  const handleLocationChange = (locId: string) => {
+  const handleTargetChange = (nextKey: string) => {
     Object.values(previewUrls).forEach((url) => {
       if (url) URL.revokeObjectURL(url);
     });
     setPendingFiles({});
     setPreviewUrls({});
-    setSelectedLocation(locId);
+    setUploadConflicts([]);
+    setConfirmOverlapUpload(false);
+    onTargetChange(nextKey);
   };
 
-  const sectionBanners = banners.filter(
-    (b) => String(b.location) === selectedLocation && b.section === section
+  const selectedOption = useMemo(
+    () => targetOptions.find((opt) => opt.key === activeTargetKey) || null,
+    [targetOptions, activeTargetKey]
   );
+
+  const sectionBanners = banners.filter((b) => {
+    if (b.section !== section) return false;
+    if (!selectedOption) return false;
+    if (selectedOption.kind === "geo") {
+      return String(b.banner_location || "") === selectedOption.id;
+    }
+    return String(b.location || "") === selectedOption.id && !b.banner_location;
+  });
 
   const getBannerForSlot = (slot: number) =>
     sectionBanners.find((b) => b.slot === slot);
@@ -125,17 +163,24 @@ function BannerSectionPanel({
 
   const uploadSlot = async (slot: number) => {
     const file = pendingFiles[slot];
-    if (!file || !selectedLocation) return;
+    if (!file || !selectedOption) return;
 
     const formData = new FormData();
-    formData.append("location", selectedLocation);
+    if (selectedOption.kind === "geo") {
+      formData.append("banner_location", selectedOption.id);
+    } else {
+      formData.append("location", selectedOption.id);
+    }
     formData.append("section", section);
     formData.append("slot", String(slot));
     formData.append("image", file);
     formData.append("is_active", "true");
+    if (confirmOverlapUpload) {
+      formData.append("confirm_overlap", "true");
+    }
 
     await axios.post(
-      `${process.env.BACKEND_URL}/api/v1/staff/app-banner/`,
+      `${getApiBaseUrl()}/api/v1/staff/app-banner/`,
       formData,
       {
         headers: {
@@ -145,20 +190,31 @@ function BannerSectionPanel({
     );
   };
 
+  const handleUploadError = (error: any, fallback: string) => {
+    const respData = error?.response?.data;
+    const conflicts = respData?.error?.conflicts;
+    if (error?.response?.status === 409 && Array.isArray(conflicts)) {
+      setUploadConflicts(conflicts);
+    }
+    const msg =
+      respData?.message ||
+      (typeof respData?.error === "string" ? respData.error : "") ||
+      fallback;
+    toast.error(msg);
+  };
+
   const handleSaveSlot = async (slot: number) => {
     if (!pendingFiles[slot]) return;
     setBusySlot(slot);
+    setUploadConflicts([]);
     try {
       await uploadSlot(slot);
       clearPendingSlot(slot);
+      setConfirmOverlapUpload(false);
       await onRefresh();
       toast.success(`Section ${section} - Photo ${slot} saved`);
     } catch (error: any) {
-      const msg =
-        error?.response?.data?.message ||
-        error?.response?.data?.error ||
-        "Failed to upload banner";
-      toast.error(msg);
+      handleUploadError(error, "Failed to upload banner");
     } finally {
       setBusySlot(null);
     }
@@ -169,21 +225,19 @@ function BannerSectionPanel({
     if (slotsToUpload.length === 0) return;
 
     setIsSavingAll(true);
+    setUploadConflicts([]);
     try {
       for (const slot of slotsToUpload) {
         await uploadSlot(slot);
         clearPendingSlot(slot);
       }
+      setConfirmOverlapUpload(false);
       await onRefresh();
       toast.success(
         `Saved ${slotsToUpload.length} photo${slotsToUpload.length > 1 ? "s" : ""} for Section ${section}`
       );
     } catch (error: any) {
-      const msg =
-        error?.response?.data?.message ||
-        error?.response?.data?.error ||
-        "Failed to upload one or more banners";
-      toast.error(msg);
+      handleUploadError(error, "Failed to upload one or more banners");
     } finally {
       setIsSavingAll(false);
     }
@@ -193,7 +247,7 @@ function BannerSectionPanel({
     setBusySlot(banner.slot);
     try {
       await axios.delete(
-        `${process.env.BACKEND_URL}/api/v1/staff/app-banner/?id=${banner.id}`,
+        `${getApiBaseUrl()}/api/v1/staff/app-banner/?id=${banner.id}`,
         {
           headers: {
             Authorization: `Bearer ${session?.accessToken}`,
@@ -225,10 +279,10 @@ function BannerSectionPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="w-60">
+          <div className="w-72">
             <Select
-              value={selectedLocation}
-              onValueChange={handleLocationChange}
+              value={activeTargetKey}
+              onValueChange={handleTargetChange}
             >
               <SelectTrigger>
                 <div className="flex items-center gap-2 truncate">
@@ -237,10 +291,9 @@ function BannerSectionPanel({
                 </div>
               </SelectTrigger>
               <SelectContent>
-                {locations.map((loc) => (
-                  <SelectItem key={loc.id} value={String(loc.id)}>
-                    {loc.name}
-                    {loc.status === "BCD" ? " (Blocked)" : ""}
+                {targetOptions.map((opt) => (
+                  <SelectItem key={opt.key} value={opt.key}>
+                    {opt.label}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -263,6 +316,29 @@ function BannerSectionPanel({
           )}
         </div>
       </div>
+
+      {uploadConflicts.length > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 space-y-2 text-sm text-amber-900">
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+            <span>Radius Conflict: Another location already has banner images in this area</span>
+          </div>
+          <ul className="list-disc pl-5 space-y-1 text-xs">
+            {uploadConflicts.map((c) => (
+              <li key={c.id}>{c.message}</li>
+            ))}
+          </ul>
+          <label className="flex items-center gap-2 pt-1 text-xs font-medium cursor-pointer">
+            <input
+              type="checkbox"
+              checked={confirmOverlapUpload}
+              onChange={(e) => setConfirmOverlapUpload(e.target.checked)}
+              className="rounded border-amber-500"
+            />
+            Upload anyway (allow overlapping radius banners)
+          </label>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {SLOTS.map((slot) => {
@@ -419,27 +495,274 @@ function BannerSectionPanel({
 export function BannersManager({
   initialBanners,
   locations,
+  initialBannerLocations,
+  bannerMeta,
 }: BannersManagerProps) {
   const { data: session } = useSession();
   const router = useRouter();
   const [banners, setBanners] = useState<AppBannerType[]>(initialBanners);
+  const [bannerLocations, setBannerLocations] = useState<BannerLocationType[]>(
+    initialBannerLocations
+  );
+
+  // Add Geo Location form state
+  const [showAddZone, setShowAddZone] = useState<boolean>(false);
+  const [selectedState, setSelectedState] = useState<string>(
+    bannerMeta.states[0]?.name || "Kerala"
+  );
+  const [selectedDistrict, setSelectedDistrict] = useState<string>("");
+  const [subDistrict, setSubDistrict] = useState<string>("");
+  const [placeName, setPlaceName] = useState<string>("");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [suggestions, setSuggestions] = useState<BannerPlaceSuggestionType[]>([]);
+  const [isSearching, setIsSearching] = useState<boolean>(false);
+  const [googlePlaceId, setGooglePlaceId] = useState<string>("");
+  const [formattedAddress, setFormattedAddress] = useState<string>("");
+  const [latitude, setLatitude] = useState<number | null>(null);
+  const [longitude, setLongitude] = useState<number | null>(null);
+  const [radiusKm, setRadiusKm] = useState<string>("20");
+  const [conflicts, setConflicts] = useState<BannerConflictType[]>([]);
+  const [hasImageConflict, setHasImageConflict] = useState<boolean>(false);
+  const [confirmOverlap, setConfirmOverlap] = useState<boolean>(false);
+  const [isCheckingConflict, setIsCheckingConflict] = useState<boolean>(false);
+  const [isCreatingZone, setIsCreatingZone] = useState<boolean>(false);
+  const [deletingZoneId, setDeletingZoneId] = useState<string | null>(null);
+
+  const targetOptions = useMemo<TargetOption[]>(() => {
+    const geoOpts: TargetOption[] = bannerLocations.map((z) => ({
+      key: `geo:${z.id}`,
+      kind: "geo",
+      id: z.id,
+      label: `📍 ${z.place_name}${z.sub_district && z.sub_district.toLowerCase() !== z.place_name.toLowerCase() ? `, ${z.sub_district}` : ""}, ${z.district} (${z.radius_km} km)`,
+      subLabel: `${z.state} · ${z.country}`,
+      radiusKm: z.radius_km,
+    }));
+    const legacyOpts: TargetOption[] = locations.map((loc) => ({
+      key: `loc:${loc.id}`,
+      kind: "legacy",
+      id: String(loc.id),
+      label: `${loc.name}${loc.status === "BCD" ? " (Blocked)" : ""}`,
+    }));
+    return [...geoOpts, ...legacyOpts];
+  }, [bannerLocations, locations]);
+
+  const [sectionATargetKey, setSectionATargetKey] = useState<string>(
+    targetOptions[0]?.key || ""
+  );
+  const [sectionBTargetKey, setSectionBTargetKey] = useState<string>(
+    targetOptions[0]?.key || ""
+  );
 
   useEffect(() => {
     setBanners(initialBanners);
   }, [initialBanners]);
 
-  const refreshBanners = async () => {
-    try {
-      const res = await axios.get(
-        `${process.env.BACKEND_URL}/api/v1/staff/app-banners/`,
-        {
-          headers: {
-            Authorization: `Bearer ${session?.accessToken}`,
-          },
+  useEffect(() => {
+    setBannerLocations(initialBannerLocations);
+  }, [initialBannerLocations]);
+
+  useEffect(() => {
+    if (!sectionATargetKey && targetOptions.length > 0) {
+      setSectionATargetKey(targetOptions[0].key);
+    }
+    if (!sectionBTargetKey && targetOptions.length > 0) {
+      setSectionBTargetKey(targetOptions[0].key);
+    }
+  }, [targetOptions, sectionATargetKey, sectionBTargetKey]);
+
+  const districtsForSelectedState = useMemo(() => {
+    const match = bannerMeta.states.find((s) => s.name === selectedState);
+    return match?.districts || [];
+  }, [bannerMeta.states, selectedState]);
+
+  // Debounced place suggestions search constrained to India + 5 states
+  useEffect(() => {
+    if (!showAddZone || !session?.accessToken) return;
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) {
+      setSuggestions([]);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setIsSearching(true);
+      try {
+        const res = await axios.get(
+          `${getApiBaseUrl()}/api/v1/staff/banner-locations/search/`,
+          {
+            params: {
+              q: trimmed,
+              state: selectedState,
+              district: selectedDistrict || undefined,
+              sub_district: subDistrict || undefined,
+            },
+            headers: { Authorization: `Bearer ${session.accessToken}` },
+          }
+        );
+        setSuggestions(res.data?.data?.suggestions || []);
+      } catch {
+        setSuggestions([]);
+      } finally {
+        setIsSearching(false);
+      }
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [
+    searchQuery,
+    selectedState,
+    selectedDistrict,
+    subDistrict,
+    showAddZone,
+    session?.accessToken,
+  ]);
+
+  // Debounced live radius conflict check
+  const runConflictCheck = useCallback(
+    async (
+      latVal: number | null,
+      lngVal: number | null,
+      placeText: string,
+      placeIdVal: string,
+      radVal: string
+    ) => {
+      const parsedRadius = Number(radVal);
+      if (
+        !session?.accessToken ||
+        !Number.isFinite(parsedRadius) ||
+        parsedRadius < bannerMeta.min_radius_km ||
+        parsedRadius > bannerMeta.max_radius_km
+      ) {
+        setConflicts([]);
+        setHasImageConflict(false);
+        return;
+      }
+
+      if ((latVal === null || lngVal === null) && !placeIdVal && !placeText) {
+        return;
+      }
+
+      setIsCheckingConflict(true);
+      try {
+        const payload: Record<string, any> = {
+          radius_km: parsedRadius,
+          state: selectedState,
+        };
+        if (latVal !== null && lngVal !== null) {
+          payload.latitude = latVal;
+          payload.longitude = lngVal;
+        } else if (placeIdVal) {
+          payload.google_place_id = placeIdVal;
+        } else {
+          payload.address = placeText;
         }
+
+        const res = await axios.post(
+          `${getApiBaseUrl()}/api/v1/staff/banner-locations/check-conflict/`,
+          payload,
+          {
+            headers: { Authorization: `Bearer ${session.accessToken}` },
+          }
+        );
+        const data = res.data?.data;
+        setConflicts(data?.conflicts || []);
+        setHasImageConflict(Boolean(data?.has_image_conflict));
+      } catch {
+        // Ignore transient lookup error while typing
+      } finally {
+        setIsCheckingConflict(false);
+      }
+    },
+    [
+      session?.accessToken,
+      selectedState,
+      bannerMeta.min_radius_km,
+      bannerMeta.max_radius_km,
+    ]
+  );
+
+  useEffect(() => {
+    if (!showAddZone) return;
+    if (latitude === null || longitude === null) return;
+    const timer = setTimeout(() => {
+      runConflictCheck(
+        latitude,
+        longitude,
+        placeName,
+        googlePlaceId,
+        radiusKm
       );
-      if (Array.isArray(res.data?.data)) {
-        setBanners(res.data.data);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [
+    showAddZone,
+    latitude,
+    longitude,
+    radiusKm,
+    placeName,
+    googlePlaceId,
+    runConflictCheck,
+  ]);
+
+  const handleSelectSuggestion = async (item: BannerPlaceSuggestionType) => {
+    setSuggestions([]);
+    setSearchQuery(item.description || item.place_name);
+    setConfirmOverlap(false);
+
+    if (item.state) {
+      setSelectedState(item.state);
+    }
+
+    if (item.place_id && session?.accessToken) {
+      try {
+        const res = await axios.get(
+          `${getApiBaseUrl()}/api/v1/staff/banner-locations/search/`,
+          {
+            params: { place_id: item.place_id, state: item.state || selectedState },
+            headers: { Authorization: `Bearer ${session.accessToken}` },
+          }
+        );
+        const details = res.data?.data;
+        if (details) {
+          if (details.state) setSelectedState(details.state);
+          if (details.district) setSelectedDistrict(details.district);
+          if (details.sub_district) setSubDistrict(details.sub_district);
+          setPlaceName(details.place_name || item.place_name);
+          setFormattedAddress(details.formatted_address || item.description);
+          setGooglePlaceId(details.google_place_id || item.place_id);
+          setLatitude(details.latitude);
+          setLongitude(details.longitude);
+          return;
+        }
+      } catch {
+        // Fallback to prediction values below
+      }
+    }
+
+    if (item.district) setSelectedDistrict(item.district);
+    if (item.sub_district) setSubDistrict(item.sub_district);
+    setPlaceName(item.place_name);
+    setFormattedAddress(item.description || "");
+    setGooglePlaceId(item.place_id || "");
+    setLatitude(item.latitude);
+    setLongitude(item.longitude);
+  };
+
+  const refreshAll = async () => {
+    try {
+      const [bannersRes, zonesRes] = await Promise.all([
+        axios.get(`${getApiBaseUrl()}/api/v1/staff/app-banners/`, {
+          headers: { Authorization: `Bearer ${session?.accessToken}` },
+        }),
+        axios.get(`${getApiBaseUrl()}/api/v1/staff/banner-locations/`, {
+          headers: { Authorization: `Bearer ${session?.accessToken}` },
+        }),
+      ]);
+      if (Array.isArray(bannersRes.data?.data)) {
+        setBanners(bannersRes.data.data);
+      }
+      if (Array.isArray(zonesRes.data?.data)) {
+        setBannerLocations(zonesRes.data.data);
       }
       router.refresh();
     } catch {
@@ -447,61 +770,511 @@ export function BannersManager({
     }
   };
 
-  if (!locations || locations.length === 0) {
-    return (
-      <div className="border rounded-lg p-8 text-center space-y-3 bg-muted/20">
-        <p className="text-base font-medium">No locations found</p>
-        <p className="text-sm text-muted-foreground">
-          Please add at least one location before uploading Section A and Section B banners.
-        </p>
-        <Link
-          href="/location/new"
-          className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
-        >
-          Add Location
-        </Link>
-      </div>
-    );
-  }
+  const resetZoneForm = () => {
+    setSelectedDistrict("");
+    setSubDistrict("");
+    setPlaceName("");
+    setSearchQuery("");
+    setSuggestions([]);
+    setGooglePlaceId("");
+    setFormattedAddress("");
+    setLatitude(null);
+    setLongitude(null);
+    setRadiusKm("20");
+    setConflicts([]);
+    setHasImageConflict(false);
+    setConfirmOverlap(false);
+  };
+
+  const handleCreateGeoZone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsedRadius = Number(radiusKm);
+    if (
+      !Number.isInteger(parsedRadius) ||
+      parsedRadius < bannerMeta.min_radius_km ||
+      parsedRadius > bannerMeta.max_radius_km
+    ) {
+      toast.error(
+        `Radius must be a whole number between ${bannerMeta.min_radius_km} and ${bannerMeta.max_radius_km} km.`
+      );
+      return;
+    }
+    if (!selectedDistrict.trim()) {
+      toast.error("Please select or enter a district.");
+      return;
+    }
+    const finalPlace = (placeName || subDistrict || searchQuery || selectedDistrict).trim();
+    if (!finalPlace) {
+      toast.error("Please search or enter a place / sub-district.");
+      return;
+    }
+
+    setIsCreatingZone(true);
+    try {
+      const res = await axios.post(
+        `${getApiBaseUrl()}/api/v1/staff/banner-locations/`,
+        {
+          country: "India",
+          state: selectedState,
+          district: selectedDistrict.trim(),
+          sub_district: subDistrict.trim(),
+          place_name: finalPlace,
+          formatted_address: formattedAddress,
+          google_place_id: googlePlaceId,
+          latitude,
+          longitude,
+          radius_km: parsedRadius,
+          confirm_overlap: confirmOverlap,
+        },
+        {
+          headers: { Authorization: `Bearer ${session?.accessToken}` },
+        }
+      );
+      const created: BannerLocationType | undefined = res.data?.data;
+      await refreshAll();
+      if (created?.id) {
+        const nextKey = `geo:${created.id}`;
+        setSectionATargetKey(nextKey);
+        setSectionBTargetKey(nextKey);
+      }
+      resetZoneForm();
+      setShowAddZone(false);
+      toast.success(
+        `Added ${created?.place_name || finalPlace} (${parsedRadius} km radius)`
+      );
+    } catch (error: any) {
+      const respData = error?.response?.data;
+      const respConflicts = respData?.error?.conflicts;
+      if (error?.response?.status === 409 && Array.isArray(respConflicts)) {
+        setConflicts(respConflicts);
+        setHasImageConflict(true);
+      }
+      toast.error(respData?.message || "Failed to create banner location");
+    } finally {
+      setIsCreatingZone(false);
+    }
+  };
+
+  const handleDeleteGeoZone = async (zone: BannerLocationType) => {
+    setDeletingZoneId(zone.id);
+    try {
+      await axios.delete(
+        `${getApiBaseUrl()}/api/v1/staff/banner-locations/?id=${zone.id}`,
+        {
+          headers: { Authorization: `Bearer ${session?.accessToken}` },
+        }
+      );
+      await refreshAll();
+      if (sectionATargetKey === `geo:${zone.id}`) {
+        setSectionATargetKey("");
+      }
+      if (sectionBTargetKey === `geo:${zone.id}`) {
+        setSectionBTargetKey("");
+      }
+      toast.success(`Deleted ${zone.place_name}`);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || "Failed to delete zone");
+    } finally {
+      setDeletingZoneId(null);
+    }
+  };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-2 p-3 rounded-lg bg-muted/30 border">
-        <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mr-2">
-          Location Summary:
-        </span>
-        {locations.map((loc) => {
-          const countA = banners.filter(
-            (b) => String(b.location) === String(loc.id) && b.section === "A"
-          ).length;
-          const countB = banners.filter(
-            (b) => String(b.location) === String(loc.id) && b.section === "B"
-          ).length;
-          return (
-            <Badge key={loc.id} variant="outline" className="bg-white py-1 px-2.5">
-              {loc.name}: A ({countA}/3) · B ({countB}/3)
-            </Badge>
-          );
-        })}
+      {/* Geo-fenced Location Setup & Summary */}
+      <div className="border rounded-lg p-4 bg-muted/20 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h3 className="text-base font-semibold">
+              Geo-Fenced Banner Zones (India · 5 States · up to 100 km)
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Add a state, district, sub-district/taluk, and radius in km. Banners are served only to mobile users inside that radius, and overlapping image zones trigger a conflict alert.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant={showAddZone ? "outline" : "default"}
+            onClick={() => setShowAddZone((prev) => !prev)}
+          >
+            {showAddZone ? (
+              <>
+                <X className="h-4 w-4 mr-1.5" />
+                Close Form
+              </>
+            ) : (
+              <>
+                <Plus className="h-4 w-4 mr-1.5" />
+                Add Banner Zone
+              </>
+            )}
+          </Button>
+        </div>
+
+        {showAddZone && (
+          <form
+            onSubmit={handleCreateGeoZone}
+            className="border rounded-lg bg-white p-4 space-y-4 shadow-sm"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              {/* 1. Country (Locked to India) */}
+              <div className="space-y-1.5">
+                <Label className="flex items-center gap-1.5">
+                  Country
+                  <Lock className="h-3.5 w-3.5 text-muted-foreground" />
+                </Label>
+                <Input value={bannerMeta.country || "India"} disabled readOnly />
+              </div>
+
+              {/* 2. State (Strictly 5 States) */}
+              <div className="space-y-1.5">
+                <Label>State (5 Allowed)</Label>
+                <Select
+                  value={selectedState}
+                  onValueChange={(val) => {
+                    setSelectedState(val);
+                    setSelectedDistrict("");
+                    setSuggestions([]);
+                    setConflicts([]);
+                    setHasImageConflict(false);
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select state" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {bannerMeta.states.map((st) => (
+                      <SelectItem key={st.name} value={st.name}>
+                        {st.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* 3. District */}
+              <div className="space-y-1.5">
+                <Label>District</Label>
+                {districtsForSelectedState.length > 0 ? (
+                  <Select
+                    value={selectedDistrict}
+                    onValueChange={(val) => {
+                      setSelectedDistrict(val);
+                      setConfirmOverlap(false);
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select district (e.g. Palakkad)" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {districtsForSelectedState.map((d) => (
+                        <SelectItem key={d} value={d}>
+                          {d}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input
+                    value={selectedDistrict}
+                    onChange={(e) => setSelectedDistrict(e.target.value)}
+                    placeholder="e.g. Palakkad"
+                  />
+                )}
+              </div>
+
+              {/* 4. Sub-district / Taluk */}
+              <div className="space-y-1.5">
+                <Label>Sub-district / Taluk</Label>
+                <Input
+                  value={subDistrict}
+                  onChange={(e) => setSubDistrict(e.target.value)}
+                  placeholder="e.g. Taluk / Kalamassery"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {/* Place Search Box with Autocomplete Suggestions */}
+              <div className="md:col-span-2 space-y-1.5 relative">
+                <Label>Search Place / Area (within 5 States)</Label>
+                <div className="relative">
+                  <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-3" />
+                  <Input
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setPlaceName(e.target.value);
+                      setLatitude(null);
+                      setLongitude(null);
+                      setGooglePlaceId("");
+                      setConflicts([]);
+                      setHasImageConflict(false);
+                    }}
+                    placeholder={`Type place in ${selectedState} (e.g. Kalamassery, Edappally, Palakkad)...`}
+                    className="pl-9 pr-9"
+                  />
+                  {isSearching && (
+                    <Loader2 className="h-4 w-4 animate-spin text-muted-foreground absolute right-3 top-3" />
+                  )}
+                </div>
+
+                {suggestions.length > 0 && (
+                  <div className="absolute z-30 w-full mt-1 max-h-60 overflow-y-auto rounded-md border bg-white shadow-lg divide-y">
+                    {suggestions.map((item, idx) => (
+                      <button
+                        key={`${item.place_id || item.description}-${idx}`}
+                        type="button"
+                        onClick={() => handleSelectSuggestion(item)}
+                        className="w-full text-left px-3 py-2 text-sm hover:bg-muted/60 flex items-start justify-between gap-2"
+                      >
+                        <div>
+                          <div className="font-medium">{item.place_name}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {item.description}
+                          </div>
+                        </div>
+                        <Badge variant="outline" className="text-[10px] shrink-0">
+                          {item.state}
+                        </Badge>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {latitude !== null && longitude !== null && (
+                  <p className="text-[11px] text-green-700 flex items-center gap-1">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Coordinates locked: {latitude.toFixed(4)}, {longitude.toFixed(4)}
+                  </p>
+                )}
+              </div>
+
+              {/* Radius (1 to 100 km) */}
+              <div className="space-y-1.5">
+                <Label>Radius (km, max 100)</Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    min={bannerMeta.min_radius_km}
+                    max={bannerMeta.max_radius_km}
+                    value={radiusKm}
+                    onChange={(e) => {
+                      setRadiusKm(e.target.value);
+                      setConfirmOverlap(false);
+                    }}
+                    placeholder="20"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      runConflictCheck(
+                        latitude,
+                        longitude,
+                        [
+                          placeName || searchQuery,
+                          subDistrict,
+                          selectedDistrict,
+                          selectedState,
+                        ]
+                          .filter(Boolean)
+                          .join(", "),
+                        googlePlaceId,
+                        radiusKm
+                      )
+                    }
+                    disabled={isCheckingConflict}
+                  >
+                    {isCheckingConflict ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      "Check"
+                    )}
+                  </Button>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Banners show only within {radiusKm || 0} km of this place.
+                </p>
+              </div>
+            </div>
+
+            {conflicts.length > 0 && (
+              <div
+                className={`rounded-lg border p-3 space-y-2 text-sm ${
+                  hasImageConflict
+                    ? "border-red-300 bg-red-50 text-red-900"
+                    : "border-amber-300 bg-amber-50 text-amber-900"
+                }`}
+              >
+                <div className="flex items-center gap-2 font-semibold">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>
+                    {hasImageConflict
+                      ? "Conflict: Existing banner images found inside this radius!"
+                      : "Overlap Notice: Radius overlaps another configured zone"}
+                  </span>
+                </div>
+                <ul className="list-disc pl-5 space-y-1 text-xs">
+                  {conflicts.map((c) => (
+                    <li key={c.id}>{c.message}</li>
+                  ))}
+                </ul>
+                {hasImageConflict && (
+                  <label className="flex items-center gap-2 pt-1 text-xs font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={confirmOverlap}
+                      onChange={(e) => setConfirmOverlap(e.target.checked)}
+                    />
+                    I understand — add this overlapping zone anyway
+                  </label>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2">
+              <Button type="button" variant="outline" onClick={resetZoneForm}>
+                Reset
+              </Button>
+              <Button type="submit" disabled={isCreatingZone}>
+                {isCreatingZone && (
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                )}
+                Save Banner Zone
+              </Button>
+            </div>
+          </form>
+        )}
+
+        {/* Geo Zones List */}
+        {bannerLocations.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mr-1">
+              Geo Zones:
+            </span>
+            {bannerLocations.map((z) => {
+              const countA = banners.filter(
+                (b) => String(b.banner_location || "") === z.id && b.section === "A"
+              ).length;
+              const countB = banners.filter(
+                (b) => String(b.banner_location || "") === z.id && b.section === "B"
+              ).length;
+              const key = `geo:${z.id}`;
+              const isSelected = sectionATargetKey === key || sectionBTargetKey === key;
+              return (
+                <div
+                  key={z.id}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs bg-white ${
+                    isSelected ? "border-primary ring-1 ring-primary/30" : ""
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSectionATargetKey(key);
+                      setSectionBTargetKey(key);
+                    }}
+                    className="font-medium hover:underline text-left"
+                  >
+                    📍 {z.place_name}, {z.district} ({z.radius_km} km) · A ({countA}/3) · B ({countB}/3)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteGeoZone(z)}
+                    disabled={deletingZoneId === z.id}
+                    className="text-red-500 hover:text-red-700 ml-1"
+                    title="Delete geo zone"
+                  >
+                    {deletingZoneId === z.id ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <X className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Legacy Locations Summary */}
+        {locations.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mr-1">
+              Location Summary:
+            </span>
+            {locations.map((loc) => {
+              const countA = banners.filter(
+                (b) =>
+                  String(b.location || "") === String(loc.id) &&
+                  !b.banner_location &&
+                  b.section === "A"
+              ).length;
+              const countB = banners.filter(
+                (b) =>
+                  String(b.location || "") === String(loc.id) &&
+                  !b.banner_location &&
+                  b.section === "B"
+              ).length;
+              const key = `loc:${loc.id}`;
+              return (
+                <Badge
+                  key={loc.id}
+                  variant="outline"
+                  className="bg-white py-1 px-2.5 cursor-pointer hover:bg-muted/40"
+                  onClick={() => {
+                    setSectionATargetKey(key);
+                    setSectionBTargetKey(key);
+                  }}
+                >
+                  {loc.name}: A ({countA}/3) · B ({countB}/3)
+                </Badge>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      <BannerSectionPanel
-        section="A"
-        title="Section A — Home Page Banners"
-        subtitle="Shown on the Home page carousel in the user's mobile app for the selected location."
-        locations={locations}
-        banners={banners}
-        onRefresh={refreshBanners}
-      />
+      {targetOptions.length === 0 ? (
+        <div className="border rounded-lg p-8 text-center space-y-3 bg-muted/20">
+          <p className="text-base font-medium">No banner locations found</p>
+          <p className="text-sm text-muted-foreground">
+            Click &ldquo;Add Banner Zone&rdquo; above to create an India geo-fenced banner location, or add a service location.
+          </p>
+          <Link
+            href="/location/new"
+            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+          >
+            Add Location
+          </Link>
+        </div>
+      ) : (
+        <>
+          <BannerSectionPanel
+            section="A"
+            title="Section A — Home Page Banners"
+            subtitle="Shown on the Home page carousel in the user's mobile app for the selected location / radius."
+            targetOptions={targetOptions}
+            activeTargetKey={sectionATargetKey}
+            onTargetChange={setSectionATargetKey}
+            banners={banners}
+            onRefresh={refreshAll}
+          />
 
-      <BannerSectionPanel
-        section="B"
-        title="Section B — Other Page Banners"
-        subtitle="Shown on the secondary page in the user's mobile app for the selected location."
-        locations={locations}
-        banners={banners}
-        onRefresh={refreshBanners}
-      />
+          <BannerSectionPanel
+            section="B"
+            title="Section B — Other Page Banners"
+            subtitle="Shown on the secondary page in the user's mobile app for the selected location / radius."
+            targetOptions={targetOptions}
+            activeTargetKey={sectionBTargetKey}
+            onTargetChange={setSectionBTargetKey}
+            banners={banners}
+            onRefresh={refreshAll}
+          />
+        </>
+      )}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import Sidebar from "@/components/sidebar";
 import type { Metadata } from "next";
 
 import { getServerSession } from "next-auth";
+import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 
 export default async function RootLayout({
@@ -11,6 +12,9 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const session = await getServerSession(authOptions);
+  if (!session?.accessToken || session?.error) {
+    redirect("/login?clearSession=true");
+  }
 
   return (
     <div className="flex flex-col h-screen overflow-hidden">

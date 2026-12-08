@@ -145,9 +145,79 @@ export type RatingType = {
   updated_at: string;
 };
 
+export type BannerLocationType = {
+  id: string;
+  country: string;
+  state: string;
+  district: string;
+  sub_district: string;
+  place_name: string;
+  formatted_address?: string;
+  google_place_id?: string;
+  latitude: number;
+  longitude: number;
+  radius_km: number;
+  is_active: boolean;
+  section_a_count?: number;
+  section_b_count?: number;
+  banner_count?: number;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type BannerStateMetaType = {
+  id: number | null;
+  name: string;
+  districts: string[];
+};
+
+export type BannerLocationMetaType = {
+  country: string;
+  country_locked: boolean;
+  min_radius_km: number;
+  max_radius_km: number;
+  states: BannerStateMetaType[];
+};
+
+export type BannerPlaceSuggestionType = {
+  source: string;
+  banner_location_id?: string;
+  place_id: string;
+  place_name: string;
+  description: string;
+  country: string;
+  state: string;
+  district: string;
+  sub_district: string;
+  latitude: number | null;
+  longitude: number | null;
+  radius_km?: number;
+};
+
+export type BannerConflictType = {
+  id: string;
+  place_name: string;
+  sub_district: string;
+  district: string;
+  state: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+  radius_km: number;
+  distance_km: number;
+  overlap_km: number;
+  banner_count: number;
+  section_a_count: number;
+  section_b_count: number;
+  has_images: boolean;
+  message: string;
+};
+
 export type AppBannerType = {
   id: string;
-  location: number | string;
+  location: number | string | null;
+  banner_location?: string | null;
+  banner_location_details?: BannerLocationType | null;
   location_name: string;
   section: "A" | "B";
   slot: number;
