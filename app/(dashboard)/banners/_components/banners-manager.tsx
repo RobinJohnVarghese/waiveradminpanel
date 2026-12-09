@@ -10,11 +10,14 @@ import toast from "react-hot-toast";
 import {
   AlertTriangle,
   CheckCircle2,
+  ExternalLink,
   ImagePlus,
+  Link2,
   Loader2,
   Lock,
   MapPin,
   Plus,
+  Save,
   Search,
   Trash2,
   Upload,
@@ -90,10 +93,39 @@ function BannerSectionPanel({
   const { data: session } = useSession();
   const [pendingFiles, setPendingFiles] = useState<Record<number, File | null>>({});
   const [previewUrls, setPreviewUrls] = useState<Record<number, string>>({});
+  const [slotLinks, setSlotLinks] = useState<Record<number, string>>({});
   const [busySlot, setBusySlot] = useState<number | null>(null);
+  const [savingLinkSlot, setSavingLinkSlot] = useState<number | null>(null);
   const [isSavingAll, setIsSavingAll] = useState<boolean>(false);
   const [uploadConflicts, setUploadConflicts] = useState<BannerConflictType[]>([]);
   const [confirmOverlapUpload, setConfirmOverlapUpload] = useState<boolean>(false);
+
+  const selectedOption = useMemo(
+    () => targetOptions.find((opt) => opt.key === activeTargetKey) || null,
+    [targetOptions, activeTargetKey]
+  );
+
+  const sectionBanners = useMemo(
+    () =>
+      banners.filter((b) => {
+        if (b.section !== section) return false;
+        if (!selectedOption) return false;
+        if (selectedOption.kind === "geo") {
+          return String(b.banner_location || "") === selectedOption.id;
+        }
+        return String(b.location || "") === selectedOption.id && !b.banner_location;
+      }),
+    [banners, section, selectedOption]
+  );
+
+  useEffect(() => {
+    const nextLinks: Record<number, string> = {};
+    for (const s of SLOTS) {
+      const existing = sectionBanners.find((b) => b.slot === s);
+      nextLinks[s] = existing?.redirect_url || "";
+    }
+    setSlotLinks(nextLinks);
+  }, [sectionBanners, activeTargetKey]);
 
   useEffect(() => {
     return () => {
@@ -109,24 +141,11 @@ function BannerSectionPanel({
     });
     setPendingFiles({});
     setPreviewUrls({});
+    setSlotLinks({});
     setUploadConflicts([]);
     setConfirmOverlapUpload(false);
     onTargetChange(nextKey);
   };
-
-  const selectedOption = useMemo(
-    () => targetOptions.find((opt) => opt.key === activeTargetKey) || null,
-    [targetOptions, activeTargetKey]
-  );
-
-  const sectionBanners = banners.filter((b) => {
-    if (b.section !== section) return false;
-    if (!selectedOption) return false;
-    if (selectedOption.kind === "geo") {
-      return String(b.banner_location || "") === selectedOption.id;
-    }
-    return String(b.location || "") === selectedOption.id && !b.banner_location;
-  });
 
   const getBannerForSlot = (slot: number) =>
     sectionBanners.find((b) => b.slot === slot);
@@ -174,6 +193,12 @@ function BannerSectionPanel({
     formData.append("section", section);
     formData.append("slot", String(slot));
     formData.append("image", file);
+    const rawUrl = (slotLinks[slot] || "").trim();
+    const normalizedUrl =
+      rawUrl && !/^https?:\/\//i.test(rawUrl) && !rawUrl.includes("://")
+        ? `https://${rawUrl}`
+        : rawUrl;
+    formData.append("redirect_url", normalizedUrl);
     formData.append("is_active", "true");
     if (confirmOverlapUpload) {
       formData.append("confirm_overlap", "true");
@@ -240,6 +265,52 @@ function BannerSectionPanel({
       handleUploadError(error, "Failed to upload one or more banners");
     } finally {
       setIsSavingAll(false);
+    }
+  };
+
+  const handleSaveSlotLink = async (banner: AppBannerType) => {
+    const rawUrl = (slotLinks[banner.slot] || "").trim();
+    const nextUrl =
+      rawUrl && !/^https?:\/\//i.test(rawUrl) && !rawUrl.includes("://")
+        ? `https://${rawUrl}`
+        : rawUrl;
+    if (nextUrl) {
+      try {
+        const parsed = new URL(nextUrl);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          throw new Error("Invalid protocol");
+        }
+      } catch {
+        toast.error("Please enter a valid external URL (e.g. https://example.com)");
+        return;
+      }
+    }
+    setSavingLinkSlot(banner.slot);
+    try {
+      await axios.put(
+        `${getApiBaseUrl()}/api/v1/staff/app-banner/`,
+        {
+          id: banner.id,
+          redirect_url: nextUrl,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${session?.accessToken}`,
+          },
+        }
+      );
+      await onRefresh();
+      toast.success(
+        nextUrl
+          ? `Section ${section} - Slot ${banner.slot} redirect link saved`
+          : `Section ${section} - Slot ${banner.slot} redirect link cleared`
+      );
+    } catch (error: any) {
+      toast.error(
+        error?.response?.data?.message || "Failed to save redirect link"
+      );
+    } finally {
+      setSavingLinkSlot(null);
     }
   };
 
@@ -404,6 +475,65 @@ function BannerSectionPanel({
                   }}
                 />
               </label>
+
+              {/* Redirect Link Input for this Photo Slot */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs text-muted-foreground flex items-center gap-1">
+                    <Link2 className="h-3 w-3" />
+                    External Site Link (opens on tap)
+                  </Label>
+                  {existingBanner?.redirect_url && (
+                    <a
+                      href={existingBanner.redirect_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] text-primary hover:underline inline-flex items-center gap-0.5"
+                    >
+                      Open
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    type="text"
+                    inputMode="url"
+                    value={slotLinks[slot] ?? ""}
+                    onChange={(e) =>
+                      setSlotLinks((prev) => ({
+                        ...prev,
+                        [slot]: e.target.value,
+                      }))
+                    }
+                    placeholder="https://example.com/offer"
+                    className="h-8 text-xs bg-white"
+                    disabled={isBusy || savingLinkSlot === slot}
+                  />
+                  {existingBanner &&
+                    !pendingFile &&
+                    (slotLinks[slot] ?? "") !==
+                      (existingBanner.redirect_url || "") && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="h-8 px-2.5 text-xs shrink-0"
+                        onClick={() => handleSaveSlotLink(existingBanner)}
+                        disabled={savingLinkSlot === slot}
+                      >
+                        {savingLinkSlot === slot ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <>
+                            <Save className="h-3.5 w-3.5 mr-1" />
+                            Save
+                          </>
+                        )}
+                      </Button>
+                    )}
+                </div>
+              </div>
 
               <div className="flex items-center justify-between gap-2">
                 {pendingFile ? (

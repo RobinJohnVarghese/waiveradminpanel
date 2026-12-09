@@ -223,6 +223,7 @@ export type AppBannerType = {
   slot: number;
   image: string;
   image_url: string;
+  redirect_url?: string;
   is_active: boolean;
   created_at: string;
   updated_at: string;
