@@ -157,6 +157,7 @@ export type BannerLocationType = {
   latitude: number;
   longitude: number;
   radius_km: number;
+  is_test_zone?: boolean;
   is_active: boolean;
   section_a_count?: number;
   section_b_count?: number;
