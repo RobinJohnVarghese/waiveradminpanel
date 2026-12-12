@@ -8,10 +8,11 @@ interface ClientProps {
 }
 
 export const Client: React.FC<ClientProps> = ({ data }) => {
-  
+  const safeData = Array.isArray(data) ? data : [];
+
   return (
     <>
-      <DataTable searchKey="fullname" columns={columns} data={data} />
+      <DataTable searchKey="fullname" columns={columns} data={safeData} />
     </>
   );
 };

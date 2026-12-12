@@ -65,17 +65,18 @@ export function DataTable<TData, TValue>({
     pageSize: 20,
   });
 
-  const searchColumns = ["fullName", "phone", "email"];
+  const safeData = useMemo(() => (Array.isArray(data) ? data : []), [data]);
+  const searchColumns = ["fullname", "phone", "email"];
 
   const globalFilterFn = (row: any, columnIds: any, filterValue: any) => {
     return searchColumns.some((colId) => {
       const rowValue = row.getValue(colId);
-      return String(rowValue).toLowerCase().includes(filterValue.toLowerCase());
+      return String(rowValue ?? "").toLowerCase().includes(filterValue.toLowerCase());
     });
   };
 
   const table = useReactTable({
-    data,
+    data: safeData,
     columns,
     getCoreRowModel: getCoreRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
@@ -130,7 +131,7 @@ export function DataTable<TData, TValue>({
   };
 
   const handleDownload = () => {
-    if (!data.length) return;
+    if (!safeData.length) return;
     const dataToExport = table
       .getFilteredRowModel()
       .rows.map((row) => row.original);
@@ -138,16 +139,16 @@ export function DataTable<TData, TValue>({
   };
 
   const summary = useMemo(() => {
-    if (data && Array.isArray(data)) {
-      const totalCount = data.length;
+    if (safeData.length > 0) {
+      const totalCount = safeData.length;
 
-      const pendingUsersCount = data.filter(
+      const pendingUsersCount = safeData.filter(
         (user: any) => user.status === "PDG"
       ).length;
-      const activeUsersCount = data.filter(
+      const activeUsersCount = safeData.filter(
         (user: any) => user.status === "ATV"
       ).length;
-      const inactiveUsersCount = data.filter(
+      const inactiveUsersCount = safeData.filter(
         (user: any) => user.status === "BCD"
       ).length;
 
@@ -165,7 +166,7 @@ export function DataTable<TData, TValue>({
       activeUsersCount: 0,
       inactiveUsersCount: 0,
     };
-  }, [data]);
+  }, [safeData]);
 
   return (
     <div>
