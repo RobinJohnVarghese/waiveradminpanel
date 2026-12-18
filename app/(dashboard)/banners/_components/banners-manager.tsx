@@ -654,6 +654,7 @@ export function BannersManager({
   const [isCheckingConflict, setIsCheckingConflict] = useState<boolean>(false);
   const [isCreatingZone, setIsCreatingZone] = useState<boolean>(false);
   const [deletingZoneId, setDeletingZoneId] = useState<string | null>(null);
+  const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
 
   const targetOptions = useMemo<TargetOption[]>(() => {
     return bannerLocations.map((z) => ({
@@ -697,7 +698,10 @@ export function BannersManager({
 
   // Debounced place suggestions search constrained to India + 5 states
   useEffect(() => {
-    if (!showAddZone || !session?.accessToken) return;
+    if (!showAddZone || !isSearchOpen || !session?.accessToken) {
+      if (!isSearchOpen) setSuggestions([]);
+      return;
+    }
     const trimmed = searchQuery.trim();
     if (trimmed.length < 2) {
       setSuggestions([]);
@@ -733,6 +737,7 @@ export function BannersManager({
     selectedState,
     selectedDistrict,
     subDistrict,
+    isSearchOpen,
     showAddZone,
     session?.accessToken,
   ]);
@@ -825,6 +830,7 @@ export function BannersManager({
   ]);
 
   const handleSelectSuggestion = async (item: BannerPlaceSuggestionType) => {
+    setIsSearchOpen(false);
     setSuggestions([]);
     setSearchQuery(item.description || item.place_name);
     setConfirmOverlap(false);
@@ -895,6 +901,7 @@ export function BannersManager({
     setSubDistrict("");
     setPlaceName("");
     setSearchQuery("");
+    setIsSearchOpen(false);
     setSuggestions([]);
     setGooglePlaceId("");
     setFormattedAddress("");
@@ -1116,13 +1123,14 @@ export function BannersManager({
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {/* Place Search Box with Autocomplete Suggestions */}
-              <div className="md:col-span-2 space-y-1.5 relative">
+              <div className="md:col-span-2 space-y-1.5">
                 <Label>Search Place / Area (within 5 States)</Label>
                 <div className="relative">
                   <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-3" />
                   <Input
                     value={searchQuery}
                     onChange={(e) => {
+                      setIsSearchOpen(true);
                       setSearchQuery(e.target.value);
                       setPlaceName(e.target.value);
                       setLatitude(null);
@@ -1140,25 +1148,41 @@ export function BannersManager({
                 </div>
 
                 {suggestions.length > 0 && (
-                  <div className="absolute z-30 w-full mt-1 max-h-60 overflow-y-auto rounded-md border bg-white shadow-lg divide-y">
-                    {suggestions.map((item, idx) => (
+                  <div className="mt-2 rounded-md border bg-white shadow-sm overflow-hidden">
+                    <div className="flex items-center justify-between px-3 py-1.5 bg-muted/40 border-b text-xs text-muted-foreground">
+                      <span>Suggested places ({suggestions.length}) — click to select</span>
                       <button
-                        key={`${item.place_id || item.description}-${idx}`}
                         type="button"
-                        onClick={() => handleSelectSuggestion(item)}
-                        className="w-full text-left px-3 py-2 text-sm hover:bg-muted/60 flex items-start justify-between gap-2"
+                        onClick={() => {
+                          setIsSearchOpen(false);
+                          setSuggestions([]);
+                        }}
+                        className="text-xs font-medium text-foreground hover:underline flex items-center gap-1"
                       >
-                        <div>
-                          <div className="font-medium">{item.place_name}</div>
-                          <div className="text-xs text-muted-foreground">
-                            {item.description}
-                          </div>
-                        </div>
-                        <Badge variant="outline" className="text-[10px] shrink-0">
-                          {item.state}
-                        </Badge>
+                        <X className="h-3 w-3" />
+                        Close
                       </button>
-                    ))}
+                    </div>
+                    <div className="max-h-56 overflow-y-auto divide-y">
+                      {suggestions.map((item, idx) => (
+                        <button
+                          key={`${item.place_id || item.description}-${idx}`}
+                          type="button"
+                          onClick={() => handleSelectSuggestion(item)}
+                          className="w-full text-left px-3 py-2 text-sm hover:bg-muted/60 flex items-start justify-between gap-2"
+                        >
+                          <div>
+                            <div className="font-medium">{item.place_name}</div>
+                            <div className="text-xs text-muted-foreground">
+                              {item.description}
+                            </div>
+                          </div>
+                          <Badge variant="outline" className="text-[10px] shrink-0">
+                            {item.state}
+                          </Badge>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
 
