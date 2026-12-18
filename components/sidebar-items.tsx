@@ -17,20 +17,6 @@ export interface SidebarLink {
   href: string;
   icon?: string;
 }
-const obj: any = {
-  dashboard: false,
-  users: true,
-  waiver: true,
-  booking: false,
-  location: false,
-  ride_cost: false,
-  role: false,
-  promo: false,
-  report: false,
-  subscription: false,
-  review: false,
-  push_notification: false,
-};
 
 const SidebarItems = ({
   setIsOpen,
@@ -39,17 +25,16 @@ const SidebarItems = ({
   setIsOpen: (val: boolean) => void;
   session: Session;
 }) => {
-  let permissions: any = session?.user?.permissions;
-
-  console.log({ permissions });
+  const permissions: Record<string, boolean> | undefined = session?.user?.permissions as any;
+  const isAdmin = Boolean(session?.user?.isAdmin);
 
   const links = _links
     .map((link) => {
-      if (!permissions || Object.keys(permissions).length === 0) {
-        return link; // Default to showing if permissions are undefined or empty
+      if (isAdmin) {
+        return link;
       }
-      if (link.field === "banner" && permissions[link.field] === undefined) {
-        return permissions.promo ? link : null;
+      if (!permissions) {
+        return null;
       }
       return permissions[link.field] ? link : null;
     })

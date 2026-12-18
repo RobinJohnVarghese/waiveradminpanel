@@ -14,7 +14,7 @@ export default function DashboardStatsClient({ userPermissions }: { userPermissi
     let isMounted = true;
     async function fetchStats() {
       try {
-        if (userPermissions?.dashboard && userPermissions?.users) {
+        if (userPermissions?.dashboard) {
           const data = await getHomeStats();
           if (isMounted) {
             setStats(data);
@@ -38,7 +38,7 @@ export default function DashboardStatsClient({ userPermissions }: { userPermissi
     return () => {
       isMounted = false;
     };
-  }, [userPermissions?.dashboard, userPermissions?.users]);
+  }, [userPermissions?.dashboard]);
 
   if (loading) {
     return (

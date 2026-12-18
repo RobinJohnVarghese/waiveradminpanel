@@ -94,6 +94,7 @@ export const authOptions: NextAuthOptions = {
       if (session.user) {
         session.user.name = token.name;
         session.user.id = token.userId as string;
+        session.user.isAdmin = Boolean(token.isAdmin);
         session.user.permissions = token.permissions as Permission;
       }
       return session;
@@ -108,6 +109,7 @@ export const authOptions: NextAuthOptions = {
           accessTokenExpires: getJwtExpiryMs(accessToken) ?? Date.now() + 29 * 24 * 60 * 60 * 1000,
           userId: user.data.id,
           name: user.data.fullname,
+          isAdmin: Boolean(user.data.is_admin),
           permissions: user.data.permissions,
           error: undefined,
         };

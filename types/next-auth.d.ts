@@ -16,6 +16,7 @@ declare module "next-auth" {
     name: string | null | undefined;
     email: string | null | undefined;
     image: string | null | undefined;
+    isAdmin?: boolean;
     permissions: Permission;
   }
 
@@ -25,6 +26,7 @@ declare module "next-auth" {
       refresh_token?: string;
       fullname?: string;
       id?: string;
+      is_admin?: boolean;
       permissions?: Permission;
     };
   }

@@ -70,27 +70,44 @@ export const NewUserForm = ({ initialData }: Props) => {
             : initialData.is_manager
               ? "MNG"
               : "STF",
-          dashboard: initialData?.permission.dashboard,
-          users: initialData?.permission.users,
-          waiver: initialData?.permission.waiver,
-          booking: initialData?.permission.booking,
-          location: initialData?.permission.location,
-          ride_cost: initialData?.permission.ride_cost,
-          role: initialData?.permission.role,
-          promo: initialData?.permission.promo,
-          report: initialData?.permission.report,
-          subscription: initialData?.permission.subscription,
-          review: initialData?.permission.review,
-          push_notification: initialData?.permission.push_notification,
-          banner: initialData?.permission.banner,
+          dashboard: Boolean(initialData?.permission?.dashboard),
+          users: Boolean(initialData?.permission?.users),
+          waiver: Boolean(initialData?.permission?.waiver),
+          booking: Boolean(initialData?.permission?.booking),
+          location: Boolean(initialData?.permission?.location),
+          ride_cost: Boolean(initialData?.permission?.ride_cost),
+          role: Boolean(initialData?.permission?.role),
+          promo: Boolean(initialData?.permission?.promo),
+          report: Boolean(initialData?.permission?.report),
+          subscription: Boolean(initialData?.permission?.subscription),
+          review: Boolean(initialData?.permission?.review),
+          push_notification: Boolean(initialData?.permission?.push_notification),
+          banner: Boolean(initialData?.permission?.banner),
         },
       }
-      : {};
+      : {
+          rolename: "STF",
+          dashboard: false,
+          users: false,
+          waiver: false,
+          booking: false,
+          location: false,
+          ride_cost: false,
+          role: false,
+          promo: false,
+          report: false,
+          subscription: false,
+          review: false,
+          push_notification: false,
+          banner: false,
+        };
   type FormData = z.infer<typeof promptSchema>;
   const form = useForm<FormData>({
     resolver: zodResolver(promptSchema),
     defaultValues,
   });
+  const selectedRole = form.watch("rolename");
+  const isAdminRole = selectedRole === "ADM";
 
   async function onSubmit(data: FormData) {
     if (data.rolename === "ADM") {
@@ -208,7 +225,14 @@ export const NewUserForm = ({ initialData }: Props) => {
         </div>
 
         <div className="mb-6">
-          <h3>Access</h3>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-2">
+            <h3>Access</h3>
+            <p className="text-xs text-muted-foreground">
+              {isAdminRole
+                ? "Admin has full superuser privileges across all sections."
+                : "Staff and Manager can only access the checked sections below."}
+            </p>
+          </div>
           <div className="grid md:grid-cols-3 lg:grid-cols-5 gap-x-4 p-4 bg-muted border rounded-md">
             <FormField
               control={form.control}
@@ -218,7 +242,8 @@ export const NewUserForm = ({ initialData }: Props) => {
                   <FormControl>
                     <Checkbox
                       className="self-end text-green-400 bg-white"
-                      checked={field.value}
+                      checked={isAdminRole || Boolean(field.value)}
+                      disabled={isAdminRole}
                       onCheckedChange={field.onChange}
                     />
                   </FormControl>
@@ -235,7 +260,8 @@ export const NewUserForm = ({ initialData }: Props) => {
                   <FormControl>
                     <Checkbox
                       className="self-end text-green-400 bg-white"
-                      checked={field.value}
+                      checked={isAdminRole || Boolean(field.value)}
+                      disabled={isAdminRole}
                       onCheckedChange={field.onChange}
                     />
                   </FormControl>
@@ -252,7 +278,8 @@ export const NewUserForm = ({ initialData }: Props) => {
                   <FormControl>
                     <Checkbox
                       className="self-end text-green-400 bg-white"
-                      checked={field.value}
+                      checked={isAdminRole || Boolean(field.value)}
+                      disabled={isAdminRole}
                       onCheckedChange={field.onChange}
                     />
                   </FormControl>
@@ -269,7 +296,8 @@ export const NewUserForm = ({ initialData }: Props) => {
                   <FormControl>
                     <Checkbox
                       className="self-end text-green-400 bg-white"
-                      checked={field.value}
+                      checked={isAdminRole || Boolean(field.value)}
+                      disabled={isAdminRole}
                       onCheckedChange={field.onChange}
                     />
                   </FormControl>
@@ -286,7 +314,8 @@ export const NewUserForm = ({ initialData }: Props) => {
                   <FormControl>
                     <Checkbox
                       className="self-end text-green-400 bg-white"
-                      checked={field.value}
+                      checked={isAdminRole || Boolean(field.value)}
+                      disabled={isAdminRole}
                       onCheckedChange={field.onChange}
                     />
                   </FormControl>
@@ -303,7 +332,8 @@ export const NewUserForm = ({ initialData }: Props) => {
                   <FormControl>
                     <Checkbox
                       className="self-end text-green-400 bg-white"
-                      checked={field.value}
+                      checked={isAdminRole || Boolean(field.value)}
+                      disabled={isAdminRole}
                       onCheckedChange={field.onChange}
                     />
                   </FormControl>
@@ -320,7 +350,8 @@ export const NewUserForm = ({ initialData }: Props) => {
                   <FormControl>
                     <Checkbox
                       className="self-end text-green-400 bg-white"
-                      checked={field.value}
+                      checked={isAdminRole || Boolean(field.value)}
+                      disabled={isAdminRole}
                       onCheckedChange={field.onChange}
                     />
                   </FormControl>
@@ -337,7 +368,8 @@ export const NewUserForm = ({ initialData }: Props) => {
                   <FormControl>
                     <Checkbox
                       className="self-end text-green-400 bg-white"
-                      checked={field.value}
+                      checked={isAdminRole || Boolean(field.value)}
+                      disabled={isAdminRole}
                       onCheckedChange={field.onChange}
                     />
                   </FormControl>
@@ -354,7 +386,8 @@ export const NewUserForm = ({ initialData }: Props) => {
                   <FormControl>
                     <Checkbox
                       className="self-end text-green-400 bg-white"
-                      checked={field.value}
+                      checked={isAdminRole || Boolean(field.value)}
+                      disabled={isAdminRole}
                       onCheckedChange={field.onChange}
                     />
                   </FormControl>
@@ -371,7 +404,8 @@ export const NewUserForm = ({ initialData }: Props) => {
                   <FormControl>
                     <Checkbox
                       className="self-end text-green-400 bg-white"
-                      checked={field.value}
+                      checked={isAdminRole || Boolean(field.value)}
+                      disabled={isAdminRole}
                       onCheckedChange={field.onChange}
                     />
                   </FormControl>
@@ -388,7 +422,8 @@ export const NewUserForm = ({ initialData }: Props) => {
                   <FormControl>
                     <Checkbox
                       className="self-end text-green-400 bg-white"
-                      checked={field.value}
+                      checked={isAdminRole || Boolean(field.value)}
+                      disabled={isAdminRole}
                       onCheckedChange={field.onChange}
                     />
                   </FormControl>
@@ -405,7 +440,8 @@ export const NewUserForm = ({ initialData }: Props) => {
                   <FormControl>
                     <Checkbox
                       className="self-end text-green-400 bg-white"
-                      checked={field.value}
+                      checked={isAdminRole || Boolean(field.value)}
+                      disabled={isAdminRole}
                       onCheckedChange={field.onChange}
                     />
                   </FormControl>
@@ -422,7 +458,8 @@ export const NewUserForm = ({ initialData }: Props) => {
                   <FormControl>
                     <Checkbox
                       className="self-end text-green-400 bg-white"
-                      checked={field.value}
+                      checked={isAdminRole || Boolean(field.value)}
+                      disabled={isAdminRole}
                       onCheckedChange={field.onChange}
                     />
                   </FormControl>

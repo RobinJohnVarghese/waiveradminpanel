@@ -1,18 +1,29 @@
 import { getToken } from "next-auth/jwt";
 import { withAuth } from "next-auth/middleware";
 import { NextResponse } from "next/server";
+import { getFirstAllowedPath, hasRouteAccess } from "@/lib/permissions";
 
 export default withAuth(
   async function middleware(req) {
+    const pathname = req.nextUrl.pathname;
+    if (
+      pathname.startsWith("/_next") ||
+      pathname.startsWith("/api") ||
+      pathname.startsWith("/images") ||
+      pathname === "/favicon.ico"
+    ) {
+      return NextResponse.next();
+    }
+
     const token = await getToken({ req });
     const isAuth = !!token && !token.error;
-    const isAuthPage = req.nextUrl.pathname.startsWith("/login");
+    const isAuthPage = pathname.startsWith("/login");
     const hasClearSession = req.nextUrl.searchParams.get("clearSession") === "true";
+    const permissions = (token?.permissions as any) || null;
+    const isAdmin = Boolean(token?.isAdmin);
 
     if (isAuthPage) {
       if (hasClearSession || token?.error) {
-        // Render login page directly without redirecting to avoid infinite loops.
-        // Cleanly wipe all next-auth session cookies (including chunked cookies).
         const response = NextResponse.next();
         for (const cookie of req.cookies.getAll()) {
           if (cookie.name.includes("next-auth")) {
@@ -28,13 +39,14 @@ export default withAuth(
       }
 
       if (isAuth) {
-        return NextResponse.redirect(new URL("/", req.url));
+        const target = getFirstAllowedPath(permissions, isAdmin);
+        return NextResponse.redirect(new URL(target, req.url));
       }
       return null;
     }
 
     if (!isAuth) {
-      let from = req.nextUrl.pathname;
+      let from = pathname;
       if (req.nextUrl.search) {
         from += req.nextUrl.search;
       }
@@ -43,13 +55,18 @@ export default withAuth(
         new URL(`/login?from=${encodeURIComponent(from)}`, req.url)
       );
     }
+
+    if (!hasRouteAccess(pathname, permissions, isAdmin)) {
+      if (pathname === "/") {
+        const fallbackPath = getFirstAllowedPath(permissions, isAdmin);
+        return NextResponse.redirect(new URL(fallbackPath, req.url));
+      }
+      return NextResponse.redirect(new URL("/unauthorized", req.url));
+    }
   },
   {
     callbacks: {
       async authorized() {
-        // This is a work-around for handling redirect on auth pages.
-        // We return true here so that the middleware function above
-        // is always called.
         return true;
       },
     },
