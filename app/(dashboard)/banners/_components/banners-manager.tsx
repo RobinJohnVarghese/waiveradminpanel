@@ -41,13 +41,11 @@ import {
   BannerLocationMetaType,
   BannerLocationType,
   BannerPlaceSuggestionType,
-  Location,
 } from "@/lib/types";
 import { formatImageUrl } from "@/utils/helper";
 
 interface BannersManagerProps {
   initialBanners: AppBannerType[];
-  locations: Location[];
   initialBannerLocations: BannerLocationType[];
   bannerMeta: BannerLocationMetaType;
 }
@@ -624,7 +622,6 @@ function BannerSectionPanel({
 
 export function BannersManager({
   initialBanners,
-  locations,
   initialBannerLocations,
   bannerMeta,
 }: BannersManagerProps) {
@@ -656,36 +653,18 @@ export function BannersManager({
   const [confirmOverlap, setConfirmOverlap] = useState<boolean>(false);
   const [isCheckingConflict, setIsCheckingConflict] = useState<boolean>(false);
   const [isCreatingZone, setIsCreatingZone] = useState<boolean>(false);
-  const [isCreatingTestZone, setIsCreatingTestZone] = useState<boolean>(false);
   const [deletingZoneId, setDeletingZoneId] = useState<string | null>(null);
 
-  const hasAbuDhabiTestZone = useMemo(
-    () =>
-      bannerLocations.some(
-        (z) =>
-          z.is_test_zone &&
-          z.place_name.toLowerCase().includes("abu dhabi")
-      ),
-    [bannerLocations]
-  );
-
   const targetOptions = useMemo<TargetOption[]>(() => {
-    const geoOpts: TargetOption[] = bannerLocations.map((z) => ({
+    return bannerLocations.map((z) => ({
       key: `geo:${z.id}`,
       kind: "geo",
       id: z.id,
-      label: `${z.is_test_zone ? "🧪 [Test] " : "📍 "}${z.place_name}${z.sub_district && z.sub_district.toLowerCase() !== z.place_name.toLowerCase() ? `, ${z.sub_district}` : ""}, ${z.district} (${z.radius_km} km)`,
+      label: `📍 ${z.place_name}${z.sub_district && z.sub_district.toLowerCase() !== z.place_name.toLowerCase() ? `, ${z.sub_district}` : ""}, ${z.district} (${z.radius_km} km)`,
       subLabel: `${z.state} · ${z.country}`,
       radiusKm: z.radius_km,
     }));
-    const legacyOpts: TargetOption[] = locations.map((loc) => ({
-      key: `loc:${loc.id}`,
-      kind: "legacy",
-      id: String(loc.id),
-      label: `${loc.name}${loc.status === "BCD" ? " (Blocked)" : ""}`,
-    }));
-    return [...geoOpts, ...legacyOpts];
-  }, [bannerLocations, locations]);
+  }, [bannerLocations]);
 
   const [sectionATargetKey, setSectionATargetKey] = useState<string>(
     targetOptions[0]?.key || ""
@@ -996,47 +975,6 @@ export function BannersManager({
     }
   };
 
-  const handleCreateAbuDhabiTestZone = async () => {
-    setIsCreatingTestZone(true);
-    try {
-      const res = await axios.post(
-        `${getApiBaseUrl()}/api/v1/staff/banner-locations/`,
-        {
-          is_test_zone: true,
-          country: "United Arab Emirates",
-          state: "Abu Dhabi",
-          district: "Abu Dhabi",
-          sub_district: "Developer Test",
-          place_name: "Abu Dhabi (Flutter Test)",
-          formatted_address: "24°27'45.1\"N 54°23'07.4\"E, Abu Dhabi, UAE",
-          latitude: 24.4625246,
-          longitude: 54.3853836,
-          radius_km: 100,
-          confirm_overlap: true,
-        },
-        {
-          headers: { Authorization: `Bearer ${session?.accessToken}` },
-        }
-      );
-      const created: BannerLocationType | undefined = res.data?.data;
-      await refreshAll();
-      if (created?.id) {
-        const nextKey = `geo:${created.id}`;
-        setSectionATargetKey(nextKey);
-        setSectionBTargetKey(nextKey);
-      }
-      toast.success(
-        "Added temporary Abu Dhabi test zone (100 km radius). Delete it anytime after testing."
-      );
-    } catch (error: any) {
-      toast.error(
-        error?.response?.data?.message || "Failed to add Abu Dhabi test zone"
-      );
-    } finally {
-      setIsCreatingTestZone(false);
-    }
-  };
-
   const handleDeleteGeoZone = async (zone: BannerLocationType) => {
     setDeletingZoneId(zone.id);
     try {
@@ -1074,41 +1012,23 @@ export function BannersManager({
               Add a state, district, sub-district/taluk, and radius in km. Banners are served only to mobile users inside that radius, and overlapping image zones trigger a conflict alert.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={hasAbuDhabiTestZone || isCreatingTestZone}
-              onClick={handleCreateAbuDhabiTestZone}
-              title="Temporary 100 km geo zone at 24.4625246, 54.3853836 for Flutter developer testing"
-            >
-              {isCreatingTestZone ? (
-                <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
-              ) : (
+          <Button
+            type="button"
+            variant={showAddZone ? "outline" : "default"}
+            onClick={() => setShowAddZone((prev) => !prev)}
+          >
+            {showAddZone ? (
+              <>
+                <X className="h-4 w-4 mr-1.5" />
+                Close Form
+              </>
+            ) : (
+              <>
                 <Plus className="h-4 w-4 mr-1.5" />
-              )}
-              {hasAbuDhabiTestZone
-                ? "Abu Dhabi Test Zone Active"
-                : "Add Abu Dhabi Test Zone (100 km)"}
-            </Button>
-            <Button
-              type="button"
-              variant={showAddZone ? "outline" : "default"}
-              onClick={() => setShowAddZone((prev) => !prev)}
-            >
-              {showAddZone ? (
-                <>
-                  <X className="h-4 w-4 mr-1.5" />
-                  Close Form
-                </>
-              ) : (
-                <>
-                  <Plus className="h-4 w-4 mr-1.5" />
-                  Add Banner Zone
-                </>
-              )}
-            </Button>
-          </div>
+                Add Banner Zone
+              </>
+            )}
+          </Button>
         </div>
 
         {showAddZone && (
@@ -1366,9 +1286,7 @@ export function BannersManager({
               return (
                 <div
                   key={z.id}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${
-                    z.is_test_zone ? "bg-amber-50 border-amber-300" : "bg-white"
-                  } ${
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs bg-white ${
                     isSelected ? "border-primary ring-1 ring-primary/30" : ""
                   }`}
                 >
@@ -1378,18 +1296,9 @@ export function BannersManager({
                       setSectionATargetKey(key);
                       setSectionBTargetKey(key);
                     }}
-                    className="font-medium hover:underline text-left flex items-center gap-1.5"
+                    className="font-medium hover:underline text-left"
                   >
-                    {z.is_test_zone ? (
-                      <span className="rounded bg-amber-200/80 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-900">
-                        Test
-                      </span>
-                    ) : (
-                      <span>📍</span>
-                    )}
-                    <span>
-                      {z.place_name}, {z.district} ({z.radius_km} km) · A ({countA}/3) · B ({countB}/3)
-                    </span>
+                    📍 {z.place_name}, {z.district} ({z.radius_km} km) · A ({countA}/3) · B ({countB}/3)
                   </button>
                   <button
                     type="button"
@@ -1410,42 +1319,6 @@ export function BannersManager({
           </div>
         )}
 
-        {/* Legacy Locations Summary */}
-        {locations.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mr-1">
-              Location Summary:
-            </span>
-            {locations.map((loc) => {
-              const countA = banners.filter(
-                (b) =>
-                  String(b.location || "") === String(loc.id) &&
-                  !b.banner_location &&
-                  b.section === "A"
-              ).length;
-              const countB = banners.filter(
-                (b) =>
-                  String(b.location || "") === String(loc.id) &&
-                  !b.banner_location &&
-                  b.section === "B"
-              ).length;
-              const key = `loc:${loc.id}`;
-              return (
-                <Badge
-                  key={loc.id}
-                  variant="outline"
-                  className="bg-white py-1 px-2.5 cursor-pointer hover:bg-muted/40"
-                  onClick={() => {
-                    setSectionATargetKey(key);
-                    setSectionBTargetKey(key);
-                  }}
-                >
-                  {loc.name}: A ({countA}/3) · B ({countB}/3)
-                </Badge>
-              );
-            })}
-          </div>
-        )}
       </div>
 
       {targetOptions.length === 0 ? (
